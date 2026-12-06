@@ -1,0 +1,24 @@
+[project]
+name = "lattinus"
+version = "0.1.0"
+requires-python = ">=3.14"
+
+[dependency-groups]
+dev = ["ruff", "pytest"]
+
+[tool.uv.workspace]
+members = ["ingestion"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.pytest.ini_options]
+testpaths = ["ingestion/tests"]
