@@ -1,0 +1,255 @@
+name: CI
+
+# ------------------------------------------------------------------------------
+# TRIGGERS
+# Guard the integration branches. `master` is the repository's current default
+# branch; `main` is kept for the future rename. See docs/CICD.md.
+# ------------------------------------------------------------------------------
+on:
+  push:
+    branches: ["main", "master", "develop", "release/*"]
+  pull_request:
+    branches: ["main", "master", "develop"]
+  workflow_dispatch:
+
+# ------------------------------------------------------------------------------
+# PERMISSIONS — least privilege by default.
+# ------------------------------------------------------------------------------
+permissions:
+  contents: read
+
+# ------------------------------------------------------------------------------
+# CONCURRENCY — cancel superseded runs on the same ref.
+# ------------------------------------------------------------------------------
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Single source of truth for the runtime; mirrors .python-version (STK-001).
+  UV_PYTHON: "3.14"
+
+jobs:
+  # ============================================================================
+  # 0. REPRODUCIBILITY & BOUNDARY GUARDS (fast gate)
+  #    STK-001 §7: lockfile is mandatory. STK-001 §4/§8: Ingestion must NOT
+  #    touch S3/MinIO directly — storage is reached only through the Lattinus SDK.
+  # ============================================================================
+  guards:
+    name: Guards (lockfile & boundaries)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Verify lockfile is in sync
+        run: uv lock --check
+
+      - name: Enforce storage boundary (no direct S3/MinIO SDK usage)
+        run: |
+          if grep -rnE '^[[:space:]]*(import|from)[[:space:]]+(boto3|botocore|minio)\b' \
+               --include='*.py' ingestion/ ; then
+            echo "::error::Direct object-storage SDK import found. STK-001 forbids boto3/minio; go through the Lattinus Storage SDK (IF-001)."
+            exit 1
+          fi
+          echo "OK: no direct object-storage SDK imports."
+
+  # ============================================================================
+  # 1. CODE QUALITY (lint & format)
+  # ============================================================================
+  lint:
+    name: Lint & Format
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Sync workspace
+        run: uv sync --frozen --all-packages --all-groups
+
+      - name: Ruff — lint
+        run: uv run ruff check --output-format=github .
+
+      - name: Ruff — format check
+        run: uv run ruff format --check .
+
+  # ============================================================================
+  # 2. TESTS (matrix: OS portability + runtime)
+  #    ARQ-001 invariant: the same domain must run on edge and cloud-agnostic.
+  #    The OS matrix is what proves that portability.
+  # ============================================================================
+  test:
+    name: Tests (${{ matrix.os }} · py${{ matrix.python-version }})
+    needs: [guards]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ["3.14"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          python-version: ${{ matrix.python-version }}
+
+      - name: Sync workspace
+        run: uv sync --frozen --all-packages --all-groups
+
+      - name: Run unit & integration tests (with coverage)
+        run: >
+          uv run --with pytest-cov --all-packages
+          pytest -q
+          --cov=lattinus_ingestion --cov-report=xml --cov-report=term-missing
+
+      - name: Upload coverage artifact
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-xml
+          path: coverage.xml
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # ============================================================================
+  # 3. CONTRACT TESTS (IF-001 / EVT-001)
+  #    IF-001 §7: contract & compatibility tests are mandatory in CI.
+  #    Runs the `tests/contract` suite as its own visible gate.
+  # ============================================================================
+  contract:
+    name: Contract Tests (IF-001 / EVT-001)
+    needs: [guards]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Sync workspace
+        run: uv sync --frozen --all-packages --all-groups
+
+      - name: Run contract tests
+        run: |
+          if [ -d ingestion/tests/contract ]; then
+            uv run --all-packages pytest -q ingestion/tests/contract
+          else
+            echo "::notice::No contract suite yet. Create ingestion/tests/contract to enable this gate (IF-001 §7)."
+          fi
+
+  # ============================================================================
+  # 4. SECURITY (DevSecOps)
+  #    STK-001 §6: dependencies must pass license & vulnerability checks and
+  #    credentials must never be committed.
+  # ============================================================================
+  security:
+    name: Security (secrets & dependencies)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Secret scan (gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Dependency vulnerability scan (pip-audit)
+        run: |
+          uv export --frozen --no-emit-project --format requirements-txt > "$RUNNER_TEMP/req.txt"
+          uvx pip-audit --requirement "$RUNNER_TEMP/req.txt" --strict
+
+  # ============================================================================
+  # 5. SAST (CodeQL — Python)
+  #    Non-blocking while the team settles the CodeQL/Python 3.14 toolchain;
+  #    flip `continue-on-error` to false to make it a hard gate.
+  # ============================================================================
+  sast:
+    name: SAST (CodeQL · python)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: python
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@v3
+
+  # ============================================================================
+  # 6. BUILD & PACKAGE
+  #    STK-001 §7: reproducible artifact for edge and cloud.
+  # ============================================================================
+  build:
+    name: Build & Package
+    needs: [lint, test, contract]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Build distributions (wheel + sdist)
+        run: uv build --all-packages
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          retention-days: 7
+
+  # ============================================================================
+  # 7. AGGREGATE GATE
+  #    Single required status check for branch protection. Fails if any
+  #    blocking job fails or is skipped/cancelled.
+  # ============================================================================
+  ci:
+    name: CI (required)
+    if: always()
+    needs: [guards, lint, test, contract, security, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check blocking jobs
+        run: |
+          echo '${{ toJSON(needs) }}'
+          if echo '${{ toJSON(needs) }}' | grep -E '"result": "(failure|cancelled|skipped)"'; then
+            echo "::error::One or more required CI jobs did not succeed."
+            exit 1
+          fi
+          echo "All required CI jobs succeeded."

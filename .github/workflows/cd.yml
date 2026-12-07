@@ -1,0 +1,160 @@
+name: CD
+
+# ------------------------------------------------------------------------------
+# TRIGGERS
+# Release-driven: a version tag (vX.Y.Z) or a published GitHub Release.
+# Continuous delivery to staging can be added later via `workflow_run` on CI.
+# ------------------------------------------------------------------------------
+on:
+  push:
+    tags: ["v*.*.*"]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  UV_PYTHON: "3.14"
+
+jobs:
+  # ============================================================================
+  # 1. BUILD — produce the reproducible distribution set (STK-001 §7).
+  # ============================================================================
+  build:
+    name: Build distributions
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Resolve version
+        id: version
+        run: |
+          version="$(uv run --all-packages python -c 'import lattinus_ingestion; print(getattr(lattinus_ingestion, "__version__", "0.0.0"))')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Resolved version: $version"
+
+      - name: Build (wheel + sdist)
+        run: uv build --all-packages
+
+      - name: Upload distributions
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  # ============================================================================
+  # 2. PUBLISH — attach artifacts to the GitHub Release.
+  #    Swap for `uv publish` (PyPI) or the GitHub Packages index when the
+  #    registry is defined; keep the same build artifact.
+  # ============================================================================
+  release:
+    name: Publish Release artifacts
+    needs: [build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - name: Attach artifacts to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+
+  # ============================================================================
+  # 3. IMAGE — reproducible OCI artifact for edge & cloud deployments
+  #    (ARQ-001 §9 Deployment Model).
+  # ============================================================================
+  image:
+    name: Build & push OCI image
+    needs: [build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Enable the image build by adding a Dockerfile at the repo root;
+      # until then the build steps are skipped (see docs/CICD.md §4.7/§6).
+      - name: Detect Dockerfile
+        id: dockerfile
+        run: |
+          if [ -f Dockerfile ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No Dockerfile at repo root; skipping image build."
+          fi
+
+      - name: Set up Docker Buildx
+        if: steps.dockerfile.outputs.present == 'true'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        if: steps.dockerfile.outputs.present == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        if: steps.dockerfile.outputs.present == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}/ingestion:${{ github.ref_name }}
+            ghcr.io/${{ github.repository }}/ingestion:latest
+
+  # ============================================================================
+  # 4. DEPLOY — roll out Prefect deployments (ARQ-001 §9). Protected by the
+  #    `production` Environment (manual approval). Enable once the target is
+  #    defined and the secrets exist.
+  # ============================================================================
+  deploy:
+    name: Deploy (production)
+    needs: [build, image]
+    if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Roll out Prefect deployments
+        env:
+          PREFECT_API_URL: ${{ secrets.PREFECT_API_URL }}
+          PREFECT_API_KEY: ${{ secrets.PREFECT_API_KEY }}
+        run: |
+          echo "[CD] Applying Prefect deployments for version ${{ needs.build.outputs.version }}..."
+          # uv run --all-packages python -m lattinus_ingestion.orchestration.prefect.deploy
+          echo "Deploy step is a placeholder until the Prefect target is provisioned."
