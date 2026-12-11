@@ -1,0 +1,14 @@
+// =============================================================================
+// Copyright (c) 2026 Genesis Corp. All rights reserved.
+//
+// Project:      Lattinus
+// Module:       [MODULE_NAME]
+// Component:    [COMPONENT_NAME]
+//
+// File:         [FILE_NAME]
+// Description:  [FILE_DESCRIPTION]
+//
+// Maintainer:   [MAINTAINER_NAME]
+//
+// License:      See LICENSE in the project root.
+// =============================================================================
