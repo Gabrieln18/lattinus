@@ -2,6 +2,10 @@
 name = "lattinus"
 version = "0.1.0"
 requires-python = ">=3.14"
+dependencies = [
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+]
 
 [dependency-groups]
 dev = ["ruff", "pytest"]
