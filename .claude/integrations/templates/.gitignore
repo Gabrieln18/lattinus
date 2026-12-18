@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# uv / build
+dist/
+build/
+*.egg-info/
+
+# env & secrets
+.env
+.env.*
+!.env.example
+secrets/
+
+# Claude Code local overrides
+.claude/settings.local.json
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/

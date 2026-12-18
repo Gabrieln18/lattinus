@@ -1,0 +1,45 @@
+name: Bug report
+description: Install, lint, tests or runtime is broken in the workspace.
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "Do not paste secrets, tokens or `.env` contents."
+  - type: input
+    id: milestone
+    attributes:
+      label: Milestone
+      placeholder: M02
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction
+      description: Exact uv-based commands, then the output.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: env
+    attributes:
+      label: Environment
+      value: |
+        - Python: `uv run python -V`
+        - uv: `uv --version`
+        - Branch / commit:
+    validations:
+      required: true

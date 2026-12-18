@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Architecture / RFC discussion
+    url: https://github.com/Gabrieln18/lattinus/discussions
+    about: Design questions and RFCs before code. No architectural rule in code without an ADR/RFC.
