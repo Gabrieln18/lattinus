@@ -73,9 +73,7 @@ class AcquisitionMetadata(LattinusModel):
         default=AssetState.DISCOVERED, description="Current operational state"
     )
     run_id: str = Field(..., description="Identifier of the executing run")
-    correlation_id: str = Field(
-        ..., description="End-to-end tracing identifier"
-    )
+    correlation_id: str = Field(..., description="End-to-end tracing identifier")
 
     # --- Conditional ---
     format: ContentFormat | None = Field(default=None, description="Canonical asset format")
