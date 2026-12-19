@@ -8,7 +8,9 @@ Layout:
     base      LattinusModel (mutable) / ImmutableModel (frozen)
     enums     closed sets: Provider, AssetState, AssetTier, ContentFormat, ...
     spatial   SpatialRef
+    capabilities ProviderCapabilities
     asset     AssetIdentity, AcquisitionMetadata
+    discovery DiscoveryItem, DiscoveredAsset
     quality   QualityCheckResult, ValidationReport
     storage   PersistRequest, PersistResult
     event     AssetBronzePersistedEvent
@@ -32,6 +34,8 @@ Layout:
 
 from lattinus_ingestion.core.models.asset import AcquisitionMetadata, AssetIdentity
 from lattinus_ingestion.core.models.base import ImmutableModel, LattinusModel
+from lattinus_ingestion.core.models.capabilities import ProviderCapabilities
+from lattinus_ingestion.core.models.discovery import DiscoveredAsset, DiscoveryItem
 from lattinus_ingestion.core.models.enums import (
     RETRYABLE_STORAGE_ERRORS,
     AssetState,
@@ -65,12 +69,15 @@ __all__ = [
     "CheckSeverity",
     "CheckStatus",
     "ContentFormat",
+    "DiscoveredAsset",
+    "DiscoveryItem",
     "ImmutableModel",
     "LattinusModel",
     "LineageEdge",
     "PersistRequest",
     "PersistResult",
     "Provider",
+    "ProviderCapabilities",
     "QualityCheckResult",
     "QualityGate",
     "SpatialRef",
