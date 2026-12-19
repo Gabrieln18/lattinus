@@ -1,0 +1,172 @@
+"""Shared fixtures: an offline connector and a fast, test-friendly runtime."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import pathlib
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+from lattinus_ingestion.core.errors import DiscoveryError, TransferError
+from lattinus_ingestion.core.identity import (
+    IDENTITY_REVISION,
+    generate_asset_id,
+    generate_idempotency_key,
+)
+from lattinus_ingestion.core.models.capabilities import ProviderCapabilities
+from lattinus_ingestion.core.models.discovery import DiscoveredAsset, DiscoveryItem
+from lattinus_ingestion.core.models.enums import ContentFormat, Provider
+from lattinus_ingestion.core.models.spatial import SpatialRef
+from lattinus_ingestion.runtime import AcquisitionRuntime, RetryPolicy, RunContext, StagingArea
+
+# Keep Prefect's ephemeral-server logging out of the captured test output; the
+# runtime's own structured logs are unaffected.
+os.environ.setdefault("PREFECT_LOGGING_LEVEL", "CRITICAL")
+
+ACQUIRED_AT = datetime(2024, 6, 1, 10, 30, 0, tzinfo=UTC)
+BBOX = (-44.0, -11.0, -43.0, -10.0)
+PAYLOAD = b"synthetic-provider-payload"
+
+
+def _canonical_area(bbox: tuple[float, float, float, float]) -> str:
+    lon_min, lat_min, lon_max, lat_max = bbox
+    return f"{lon_min:.6f},{lat_min:.6f},{lon_max:.6f},{lat_max:.6f}"
+
+
+class FakeConnector:
+    """In-memory connector implementing the five-operation seam, offline."""
+
+    provider = Provider.SENTINEL2_MSI
+    capabilities = ProviderCapabilities(
+        provider=Provider.SENTINEL2_MSI,
+        products=["FAKE_L2A"],
+        formats=[ContentFormat.GEOTIFF],
+        supports_cloud_cover=True,
+        requires_credentials=False,
+    )
+
+    def __init__(
+        self,
+        *,
+        asset_ids: list[str] | None = None,
+        payload: bytes = PAYLOAD,
+        fail_discover: int = 0,
+        fail_download: int = 0,
+    ) -> None:
+        self._asset_ids = list(asset_ids) if asset_ids is not None else ["fake-asset-1"]
+        self._payload = payload
+        self._fail_discover = fail_discover
+        self._fail_download = fail_download
+        self.authenticate_calls = 0
+        self.discover_calls = 0
+        self.download_calls = 0
+
+    async def authenticate(self) -> None:
+        self.authenticate_calls += 1
+
+    async def discover(
+        self,
+        *,
+        bbox: tuple[float, float, float, float] | None = None,
+        datetime_range: tuple[datetime, datetime] | None = None,
+        product: str | None = None,
+        **kwargs: Any,
+    ) -> list[DiscoveryItem]:
+        self.discover_calls += 1
+        if self._fail_discover > 0:
+            self._fail_discover -= 1
+            raise DiscoveryError("transient discovery failure")
+        return [self._item(asset_id) for asset_id in self._asset_ids]
+
+    async def download(self, provider_asset_id: str, staging_path: str) -> str:
+        self.download_calls += 1
+        if self._fail_download > 0:
+            self._fail_download -= 1
+            raise TransferError("transient transfer failure")
+        target = pathlib.Path(staging_path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(self._payload)
+        return hashlib.sha256(self._payload).hexdigest()
+
+    def map_metadata(self, raw_discovery: DiscoveryItem) -> DiscoveredAsset:
+        provider_asset_id = raw_discovery.provider_asset_id
+        area = _canonical_area(raw_discovery.bbox) if raw_discovery.bbox else ""
+        provider_name = self.provider.value
+        return DiscoveredAsset(
+            asset_id=generate_asset_id(
+                provider=provider_name,
+                provider_asset_id=provider_asset_id,
+                product=raw_discovery.product,
+                acquired_at=raw_discovery.acquired_at,
+                spatial_extent=area,
+            ),
+            idempotency_key=generate_idempotency_key(
+                provider=provider_name,
+                provider_asset_id=provider_asset_id,
+                acquisition_revision=IDENTITY_REVISION,
+                requested_product=raw_discovery.product,
+                canonical_area=area,
+            ),
+            provider=self.provider,
+            provider_asset_id=provider_asset_id,
+            product=raw_discovery.product,
+            acquired_at=raw_discovery.acquired_at,
+            source_uri=raw_discovery.source_uri,
+            format=raw_discovery.format,
+            spatial_ref=SpatialRef(bbox=raw_discovery.bbox) if raw_discovery.bbox else None,
+            cloud_cover_pct=raw_discovery.cloud_cover_pct,
+            collection=raw_discovery.collection,
+            provider_metadata_raw=raw_discovery.provider_metadata_raw,
+        )
+
+    async def health_check(self) -> bool:
+        return True
+
+    def _item(self, provider_asset_id: str) -> DiscoveryItem:
+        return DiscoveryItem(
+            provider_asset_id=provider_asset_id,
+            product="FAKE_L2A",
+            acquired_at=ACQUIRED_AT,
+            source_uri=f"fake://{provider_asset_id}",
+            bbox=BBOX,
+            cloud_cover_pct=5.0,
+            format=ContentFormat.GEOTIFF,
+            collection="FAKE",
+            provider_metadata_raw={"id": provider_asset_id},
+        )
+
+
+@pytest.fixture
+def make_connector() -> Callable[..., FakeConnector]:
+    def _make(**kwargs: Any) -> FakeConnector:
+        return FakeConnector(**kwargs)
+
+    return _make
+
+
+@pytest.fixture
+def staging(tmp_path: pathlib.Path) -> StagingArea:
+    return StagingArea.at(tmp_path / "staging")
+
+
+@pytest.fixture
+def make_runtime(staging: StagingArea) -> Callable[..., AcquisitionRuntime]:
+    """Build a runtime with zero-delay retries so tests do not sleep."""
+
+    def _make(**kwargs: Any) -> AcquisitionRuntime:
+        kwargs.setdefault("context", RunContext.create(staging.root))
+        kwargs.setdefault(
+            "retry",
+            RetryPolicy(
+                max_attempts=3,
+                backoff_initial_seconds=0.0,
+                backoff_max_seconds=0.0,
+                jitter_seconds=0.0,
+            ),
+        )
+        return AcquisitionRuntime(staging=staging, **kwargs)
+
+    return _make
