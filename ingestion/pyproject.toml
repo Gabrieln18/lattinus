@@ -4,8 +4,11 @@ version = "0.1.0"
 requires-python = ">=3.14"
 
 dependencies = [
+    "prefect>=3.9.8",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
+    "structlog>=26.1.0",
+    "tenacity>=9.2.1",
 ]
 
 [project.optional-dependencies]
