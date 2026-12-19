@@ -23,16 +23,27 @@ Inversion).
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Any, Protocol, runtime_checkable
 
 from lattinus_ingestion.core.models.asset import AcquisitionMetadata
+from lattinus_ingestion.core.models.capabilities import ProviderCapabilities
+from lattinus_ingestion.core.models.discovery import DiscoveredAsset, DiscoveryItem
 from lattinus_ingestion.core.models.lineage import LineageEdge
 from lattinus_ingestion.core.models.quality import ValidationReport
 from lattinus_ingestion.core.models.storage import PersistRequest, PersistResult
 
 
+@runtime_checkable
 class ConnectorProtocol(Protocol):
-    """Structural contract for provider-specific connectors."""
+    """Structural contract for provider-specific connectors.
+
+    The five operations are the seam the runtime depends on; ``capabilities``
+    lets it inspect a provider without importing the adapter or its external
+    SDK.
+    """
+
+    capabilities: ProviderCapabilities
+    """Static descriptor of what the connector supports."""
 
     async def authenticate(self) -> None:
         """Establish authentication with the external provider."""
@@ -45,10 +56,11 @@ class ConnectorProtocol(Protocol):
         datetime_range: tuple[datetime, datetime] | None = None,
         product: str | None = None,
         **kwargs: Any,
-    ) -> list[dict[str, Any]]:
+    ) -> list[DiscoveryItem]:
         """Discover assets at the provider matching the given filters.
 
-        Returns raw, provider-specific discovery results.
+        Returns typed, still provider-shaped hits; canonicalization happens in
+        ``map_metadata``.
         """
         ...
 
@@ -56,8 +68,8 @@ class ConnectorProtocol(Protocol):
         """Download an asset to the staging area; return its SHA-256 checksum."""
         ...
 
-    def map_metadata(self, raw_discovery: dict[str, Any]) -> AcquisitionMetadata:
-        """Map provider-specific discovery metadata to ``AcquisitionMetadata``."""
+    def map_metadata(self, raw_discovery: DiscoveryItem) -> DiscoveredAsset:
+        """Map a provider discovery hit to the canonical ``DiscoveredAsset``."""
         ...
 
     async def health_check(self) -> bool:
