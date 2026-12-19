@@ -125,10 +125,10 @@ Disparo manual: em **Actions → CI → Run workflow** (ou **CD → Run workflow
 
 | Job | O que faz | Comando local para reproduzir |
 |---|---|---|
-| `guards` | Verifica `uv.lock` em sincronia e bloqueia import direto de `boto3`/`botocore`/`minio` | `uv lock --check` |
+| `guards` | Verifica `uv.lock` em sincronia, bloqueia import direto de `boto3`/`botocore`/`minio` e restringe plugins de conector (`eodag`, `rio_cogeo`, `stac_validator`, `fsspec`, `adlfs`, `gcsfs`) a `connectors/` | `uv lock --check` |
 | `lint` | `ruff check` + `ruff format --check` | `uv run ruff check . && uv run ruff format --check .` |
-| `test` | Testes unit/integration com cobertura, matriz ubuntu/macOS/windows | `uv run --all-packages pytest -q` |
-| `contract` | Suíte `ingestion/tests/contract` (IF-001 §7) | `uv run --all-packages pytest -q ingestion/tests/contract` |
+| `test` | Testes unit/integration com cobertura, matriz ubuntu/macOS/windows | `uv run --all-packages --all-extras pytest -q` |
+| `contract` | Suíte `ingestion/tests/contract` (IF-001 §7) | `uv run --all-packages --all-extras pytest -q ingestion/tests/contract` |
 | `security` | gitleaks (segredos) + pip-audit (vulnerabilidades) | `uvx pip-audit --requirement <(uv export --frozen --no-emit-project --format requirements-txt)` |
 | `sast` | CodeQL Python (não-bloqueante hoje) | — (só no GitHub) |
 | `build` | `uv build --all-packages` (wheel + sdist) | `uv build --all-packages` |
@@ -138,6 +138,10 @@ Correções comuns:
 - **`guards` falhou em lockfile**: rode `uv lock` e faça commit do `uv.lock`.
 - **`guards` acusou boto3/minio**: remova o import direto; use o **Lattinus Storage SDK**
   (invariante STK-001 §4 / ARQ-001 §7).
+- **`guards` acusou plugin de conector fora de `connectors/`**: `eodag` (e demais plugins
+  opcionais) só podem ser importados por um adapter em `connectors/`. Mova o import para o
+  adapter do provider (STK-001 §3.2/§5). O teste `tests/test_plugin_boundary.py` aplica a
+  mesma regra localmente.
 - **`test` falhou com `ModuleNotFoundError: No module named 'lattinus_ingestion'`**: sintoma
   clássico de esquecer `--all-packages` no uv workspace. Use sempre
   `uv sync --all-packages` / `uv run --all-packages`.
@@ -184,6 +188,11 @@ Correções comuns:
   no job `test`.
 - **Fronteira de storage**: nunca importe `boto3`/`minio` diretamente — o job `guards` reprova.
   Use o Storage SDK via IF-001.
+- **Fronteira de plugin**: plugins de conector (ex.: `eodag`) são dependências **opcionais** do
+  membro (`ingestion/pyproject.toml`, extra `connectors`) e só podem ser importados dentro de
+  `connectors/`. O job `guards` reprova um import fora desse diretório. Instale as extras nos
+  comandos locais com `--all-extras` (o CI já usa `uv sync --frozen --all-packages --all-groups
+  --all-extras`).
 - **Contrato**: mudanças de breaking incrementam major (IF-001 §7); a suíte `contract` é o
   lugar de verificar a compatibilidade.
 
@@ -192,10 +201,10 @@ Correções comuns:
 ## 8. Rodar os mesmos comandos localmente
 
 ```bash
-uv sync --frozen --all-packages --all-groups          # instala todos os membros (obrigatório)
+uv sync --frozen --all-packages --all-groups --all-extras  # instala membros + plugins opcionais
 uv lock --check                                       # guards
 uv run ruff check . && uv run ruff format --check .   # lint
-uv run --all-packages pytest -q                       # testes
+uv run --all-packages --all-extras pytest -q          # testes
 uv build --all-packages                               # build do artefato
 ```
 

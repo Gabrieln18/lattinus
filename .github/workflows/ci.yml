@@ -59,6 +59,15 @@ jobs:
           fi
           echo "OK: no direct object-storage SDK imports."
 
+      - name: Enforce connector-plugin boundary (plugins confined to connectors/)
+        run: |
+          if grep -rnE '^[[:space:]]*(import|from)[[:space:]]+(eodag|rio_cogeo|stac_validator|fsspec|adlfs|gcsfs)\b' \
+               --include='*.py' ingestion/src/lattinus_ingestion | grep -v '/connectors/' ; then
+            echo "::error::Optional connector plugin imported outside connectors/. Provider plugins must stay encapsulated in a provider adapter (STK-001 §3.2/§5)."
+            exit 1
+          fi
+          echo "OK: connector plugins are confined to connectors/."
+
   # ============================================================================
   # 1. CODE QUALITY (lint & format)
   # ============================================================================
@@ -75,7 +84,7 @@ jobs:
           enable-cache: true
 
       - name: Sync workspace
-        run: uv sync --frozen --all-packages --all-groups
+        run: uv sync --frozen --all-packages --all-groups --all-extras
 
       - name: Ruff — lint
         run: uv run ruff check --output-format=github .
@@ -108,7 +117,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Sync workspace
-        run: uv sync --frozen --all-packages --all-groups
+        run: uv sync --frozen --all-packages --all-groups --all-extras
 
       - name: Run unit & integration tests (with coverage)
         run: >
@@ -144,7 +153,7 @@ jobs:
           enable-cache: true
 
       - name: Sync workspace
-        run: uv sync --frozen --all-packages --all-groups
+        run: uv sync --frozen --all-packages --all-groups --all-extras
 
       - name: Run contract tests
         run: |
