@@ -3,7 +3,6 @@ name = "lattinus"
 version = "0.1.0"
 requires-python = ">=3.14"
 dependencies = [
-    "eodag[all]>=4.12.1",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
 ]

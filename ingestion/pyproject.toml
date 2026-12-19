@@ -8,6 +8,12 @@ dependencies = [
     "pydantic-settings>=2.16.4",
 ]
 
+[project.optional-dependencies]
+# Optional connector plugins: installed per capability/provider, never part of
+# the core baseline. Kept out of the default install so a provider's stack does
+# not become mandatory for every other provider.
+connectors = ["eodag>=4.12.1"]
+
 [dependency-groups]
 dev = ["pytest"]
 
