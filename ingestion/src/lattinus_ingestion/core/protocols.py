@@ -25,7 +25,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
 
-from lattinus_ingestion.core.models.asset import AcquisitionMetadata
+from lattinus_ingestion.core.models.artifact import StagedArtifact
 from lattinus_ingestion.core.models.capabilities import ProviderCapabilities
 from lattinus_ingestion.core.models.discovery import DiscoveredAsset, DiscoveryItem
 from lattinus_ingestion.core.models.lineage import LineageEdge
@@ -92,11 +92,17 @@ class StoragePortProtocol(Protocol):
         ...
 
 
+@runtime_checkable
 class ValidatorProtocol(Protocol):
     """Structural contract for the quality gate."""
 
-    def validate(self, metadata: AcquisitionMetadata, checksum: str) -> ValidationReport:
-        """Run the boundary quality gates and return an immutable report."""
+    def validate(self, artifact: StagedArtifact) -> ValidationReport:
+        """Run the boundary quality gates and return an immutable report.
+
+        The artifact carries the staged content path, its checksum and the
+        acquisition metadata, so the gate can run both content-level and
+        metadata-level checks.
+        """
         ...
 
 

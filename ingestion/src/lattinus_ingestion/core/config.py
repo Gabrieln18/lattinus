@@ -51,6 +51,17 @@ class Settings(BaseSettings):
     max_asset_size_bytes: int = 10 * 1024 * 1024 * 1024  # 10 GB
     max_metadata_size_bytes: int = 1 * 1024 * 1024 * 1024  # 1 GB
 
+    # --- Quality gate ---
+    min_asset_size_bytes: int = 1
+    # Empty means "accept any declared format"; a non-empty list restricts the
+    # gate to those canonical format values.
+    accepted_formats: list[str] = []
+    # None means "do not enforce a cloud-cover ceiling".
+    max_cloud_cover_pct: float | None = None
+
+    # --- Quarantine ---
+    quarantine_dir: str = "/tmp/lattinus-ingestion-quarantine"
+
     # --- Telemetry ---
     otel_enabled: bool = False
     otel_exporter_endpoint: str = ""

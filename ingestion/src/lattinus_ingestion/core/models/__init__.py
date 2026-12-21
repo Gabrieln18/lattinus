@@ -10,6 +10,7 @@ Layout:
     spatial   SpatialRef
     capabilities ProviderCapabilities
     asset     AssetIdentity, AcquisitionMetadata
+    artifact  StagedArtifact
     discovery DiscoveryItem, DiscoveredAsset
     quality   QualityCheckResult, ValidationReport
     storage   PersistRequest, PersistResult
@@ -32,6 +33,7 @@ Layout:
 # License:      See LICENSE in the project root.
 # =============================================================================
 
+from lattinus_ingestion.core.models.artifact import StagedArtifact
 from lattinus_ingestion.core.models.asset import AcquisitionMetadata, AssetIdentity
 from lattinus_ingestion.core.models.base import ImmutableModel, LattinusModel
 from lattinus_ingestion.core.models.capabilities import ProviderCapabilities
@@ -81,6 +83,7 @@ __all__ = [
     "QualityCheckResult",
     "QualityGate",
     "SpatialRef",
+    "StagedArtifact",
     "StorageErrorCode",
     "ValidationReport",
 ]
