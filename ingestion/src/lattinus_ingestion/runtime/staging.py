@@ -24,21 +24,11 @@ path is a local file path, and a checksum is a SHA-256 digest.
 from __future__ import annotations
 
 import dataclasses
-import hashlib
 import pathlib
 import shutil
 from uuid import UUID
 
-_CHUNK_SIZE = 1024 * 1024
-
-
-def sha256_file(path: pathlib.Path) -> str:
-    """Return the SHA-256 hex digest of a file, read in bounded chunks."""
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(_CHUNK_SIZE), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+from lattinus_ingestion.core.hashing import sha256_file
 
 
 def _safe_name(name: str) -> str:

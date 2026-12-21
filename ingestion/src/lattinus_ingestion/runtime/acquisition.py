@@ -32,11 +32,16 @@ from datetime import UTC, datetime
 
 import structlog
 
+from lattinus_ingestion.catalog.quality.quarantine import QuarantineStore
 from lattinus_ingestion.core.config import Settings
+from lattinus_ingestion.core.errors import ValidationError
+from lattinus_ingestion.core.models.artifact import StagedArtifact
 from lattinus_ingestion.core.models.asset import AcquisitionMetadata
 from lattinus_ingestion.core.models.discovery import DiscoveredAsset, DiscoveryItem
 from lattinus_ingestion.core.models.enums import AssetState
-from lattinus_ingestion.core.protocols import ConnectorProtocol
+from lattinus_ingestion.core.models.quality import ValidationReport
+from lattinus_ingestion.core.protocols import ConnectorProtocol, ValidatorProtocol
+from lattinus_ingestion.core.states import assert_can_transition
 from lattinus_ingestion.runtime.context import RunContext
 from lattinus_ingestion.runtime.ratelimit import RateLimiter
 from lattinus_ingestion.runtime.retry import RetryPolicy
@@ -77,6 +82,8 @@ class AcquisitionRuntime:
         staging: StagingArea | None = None,
         retry: RetryPolicy | None = None,
         rate_limiter: RateLimiter | None = None,
+        validator: ValidatorProtocol | None = None,
+        quarantine: QuarantineStore | None = None,
         skip_staged: bool = True,
     ) -> None:
         self._settings = settings if settings is not None else Settings()
@@ -88,6 +95,8 @@ class AcquisitionRuntime:
         )
         self._retry = retry if retry is not None else RetryPolicy.from_settings(self._settings)
         self._rate_limiter = rate_limiter if rate_limiter is not None else RateLimiter()
+        self._validator = validator
+        self._quarantine = quarantine
         self._skip_staged = skip_staged
 
     @property
@@ -170,9 +179,70 @@ class AcquisitionRuntime:
         connector: ConnectorProtocol,
         request: AcquisitionRequest | None = None,
     ) -> list[AcquiredAsset]:
-        """Run the whole cycle: discover, then stage every hit in turn."""
+        """Run the whole cycle: discover, stage every hit, then validate.
+
+        Validation runs only when a validator was injected, so a staging-only
+        runtime (discovery probes, low-level tests) keeps its previous
+        behaviour.
+        """
         items = await self.discover(connector, request)
-        return [await self.stage(connector, item) for item in items]
+        acquired = [await self.stage(connector, item) for item in items]
+        if self._validator is not None:
+            for asset in acquired:
+                self.validate(asset)
+        return acquired
+
+    def validate(self, acquired: AcquiredAsset) -> ValidationReport:
+        """Run the quality gate over a staged asset and advance its state.
+
+        A passed report moves the asset to ``VALIDATED``; a retryable failure to
+        ``RETRYING``; a definitive or invalid failure to ``QUARANTINED``, where
+        it is retained by the quarantine store when one is configured. The
+        transition is asserted against the state machine.
+        """
+        if self._validator is None:
+            raise ValidationError(
+                "no quality-gate validator configured",
+                asset_id=str(acquired.metadata.asset_id),
+            )
+        artifact = StagedArtifact(
+            metadata=acquired.metadata,
+            staging_path=str(acquired.staging_path),
+            checksum=acquired.checksum,
+        )
+        report = self._validator.validate(artifact)
+        target = self._resolve_state(report)
+        assert_can_transition(acquired.metadata.state, target)
+        acquired.metadata.state = target
+
+        if report.passed:
+            log.info(
+                "asset.validated",
+                provider=acquired.metadata.provider.value,
+                asset_id=str(acquired.metadata.asset_id),
+                run_id=self._context.run_id,
+            )
+        else:
+            reason = "; ".join(check.message for check in report.blocking_failures)
+            log.warning(
+                "asset.retrying" if report.retryable else "asset.quarantined",
+                provider=acquired.metadata.provider.value,
+                asset_id=str(acquired.metadata.asset_id),
+                run_id=self._context.run_id,
+                reason=reason,
+            )
+            if self._quarantine is not None:
+                self._quarantine.record(artifact, report)
+        return report
+
+    @staticmethod
+    def _resolve_state(report: ValidationReport) -> AssetState:
+        """Map a quality report to the asset's next operational state."""
+        if report.passed:
+            return AssetState.VALIDATED
+        if report.retryable:
+            return AssetState.RETRYING
+        return AssetState.QUARANTINED
 
     async def _pace(self, connector: ConnectorProtocol) -> None:
         await self._rate_limiter.acquire(connector.capabilities.provider)
