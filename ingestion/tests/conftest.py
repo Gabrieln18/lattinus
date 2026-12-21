@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import pathlib
+import struct
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
@@ -16,9 +17,11 @@ from lattinus_ingestion.core.identity import (
     generate_asset_id,
     generate_idempotency_key,
 )
+from lattinus_ingestion.core.models.artifact import StagedArtifact
+from lattinus_ingestion.core.models.asset import AcquisitionMetadata
 from lattinus_ingestion.core.models.capabilities import ProviderCapabilities
 from lattinus_ingestion.core.models.discovery import DiscoveredAsset, DiscoveryItem
-from lattinus_ingestion.core.models.enums import ContentFormat, Provider
+from lattinus_ingestion.core.models.enums import AssetState, ContentFormat, Provider
 from lattinus_ingestion.core.models.spatial import SpatialRef
 from lattinus_ingestion.runtime import AcquisitionRuntime, RetryPolicy, RunContext, StagingArea
 
@@ -168,5 +171,79 @@ def make_runtime(staging: StagingArea) -> Callable[..., AcquisitionRuntime]:
             ),
         )
         return AcquisitionRuntime(staging=staging, **kwargs)
+
+    return _make
+
+
+GEOTIFF_HEADER = b"II*\x00"
+
+
+@pytest.fixture
+def build_tiff() -> Callable[..., bytes]:
+    """Build a minimal little-endian (Geo)TIFF carrying *band_count* samples."""
+
+    def _build(band_count: int) -> bytes:
+        header = b"II" + struct.pack("<H", 42) + struct.pack("<I", 8)
+        entry = struct.pack("<HHII", 277, 3, 1, band_count)  # SamplesPerPixel, inline SHORT
+        ifd = struct.pack("<H", 1) + entry + struct.pack("<I", 0)
+        return header + ifd
+
+    return _build
+
+
+@pytest.fixture
+def make_artifact(tmp_path: pathlib.Path) -> Callable[..., StagedArtifact]:
+    """Build a staged artifact with a detectable header and consistent fields.
+
+    Override any ``AcquisitionMetadata`` field (or ``payload``/``checksum``) to
+    break exactly one gate while the rest stay valid.
+    """
+
+    def _make(
+        *,
+        payload: bytes = GEOTIFF_HEADER + b"\x00" * 32,
+        filename: str = "payload",
+        checksum: str | None = None,
+        **overrides: Any,
+    ) -> StagedArtifact:
+        content_path = tmp_path / filename
+        content_path.write_bytes(payload)
+        digest = checksum if checksum is not None else hashlib.sha256(payload).hexdigest()
+        fields: dict[str, Any] = {
+            "asset_id": generate_asset_id(
+                provider=Provider.SENTINEL2_MSI.value,
+                provider_asset_id="fake-asset-1",
+                product="FAKE_L2A",
+                acquired_at=ACQUIRED_AT,
+                spatial_extent=_canonical_area(BBOX),
+            ),
+            "idempotency_key": generate_idempotency_key(
+                provider=Provider.SENTINEL2_MSI.value,
+                provider_asset_id="fake-asset-1",
+                acquisition_revision=IDENTITY_REVISION,
+                requested_product="FAKE_L2A",
+                canonical_area=_canonical_area(BBOX),
+            ),
+            "provider": Provider.SENTINEL2_MSI,
+            "provider_asset_id": "fake-asset-1",
+            "product": "FAKE_L2A",
+            "acquired_at": ACQUIRED_AT,
+            "ingested_at": ACQUIRED_AT,
+            "storage_checksum": digest,
+            "source_uri": "fake://fake-asset-1",
+            "run_id": "run-1",
+            "correlation_id": "corr-1",
+            "state": AssetState.STAGED,
+            "format": ContentFormat.GEOTIFF,
+            "size_bytes": len(payload),
+            "spatial_ref": SpatialRef(bbox=BBOX),
+            "cloud_cover_pct": 5.0,
+        }
+        fields.update(overrides)
+        return StagedArtifact(
+            metadata=AcquisitionMetadata(**fields),
+            staging_path=str(content_path),
+            checksum=digest,
+        )
 
     return _make
