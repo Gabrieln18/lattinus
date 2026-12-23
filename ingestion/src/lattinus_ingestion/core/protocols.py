@@ -77,6 +77,7 @@ class ConnectorProtocol(Protocol):
         ...
 
 
+@runtime_checkable
 class StoragePortProtocol(Protocol):
     """Structural contract for the Lattinus Storage SDK boundary.
 

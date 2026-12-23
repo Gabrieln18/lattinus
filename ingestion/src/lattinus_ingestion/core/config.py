@@ -62,6 +62,11 @@ class Settings(BaseSettings):
     # --- Quarantine ---
     quarantine_dir: str = "/tmp/lattinus-ingestion-quarantine"
 
+    # --- Storage (Bronze) ---
+    # Root the reference storage adapter persists into. The physical layout of
+    # Bronze is the storage's concern; the Ingestion layer only passes this seam.
+    storage_root: str = "/tmp/lattinus-ingestion-bronze"
+
     # --- Telemetry ---
     otel_enabled: bool = False
     otel_exporter_endpoint: str = ""
