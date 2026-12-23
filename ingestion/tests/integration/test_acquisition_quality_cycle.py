@@ -23,6 +23,7 @@ from lattinus_ingestion.catalog import (
 from lattinus_ingestion.connectors.sentinel2 import Sentinel2Connector, Sentinel2Settings
 from lattinus_ingestion.core.models.enums import AssetState
 from lattinus_ingestion.runtime import AcquisitionRequest, AcquisitionRuntime, StagingArea
+from lattinus_ingestion.storage_adapter import LocalStorageAdapter
 
 ACQUIRED = datetime(2024, 6, 1, 10, 30, 0, tzinfo=UTC)
 BBOX = (-44.0, -11.0, -43.0, -10.0)
@@ -111,3 +112,39 @@ def test_wrong_band_count_is_quarantined_end_to_end(tmp_path: pathlib.Path, buil
     assert report_file.is_file()
     audit = json.loads(report_file.read_text(encoding="utf-8"))
     assert "band count" in audit["reason"]
+
+
+def test_valid_sentinel2_asset_is_persisted_in_bronze(tmp_path: pathlib.Path, build_tiff) -> None:
+    staging = StagingArea.at(tmp_path / "staging")
+    storage = LocalStorageAdapter.at(tmp_path / "bronze")
+    payload = build_tiff(13)
+    connector = Sentinel2Connector(config=Sentinel2Settings(), gateway=FakeGateway(payload))
+    runtime = AcquisitionRuntime(staging=staging, validator=_validator(), storage=storage)
+
+    acquired = asyncio.run(
+        runtime.acquire(
+            connector, AcquisitionRequest(bbox=BBOX, datetime_range=(ACQUIRED, ACQUIRED))
+        )
+    )
+
+    asset = acquired[0]
+    assert asset.metadata.state is AssetState.PERSISTED
+    directory = storage.root / "bronze" / asset.metadata.idempotency_key
+    assert (directory / "result.json").is_file()
+    event = json.loads((directory / "event.json").read_text(encoding="utf-8"))
+    assert event["event_type"] == "asset.bronze.persisted"
+    assert event["tier"] == "bronze"
+    assert event["asset_id"] == str(asset.metadata.asset_id)
+
+
+def test_rejected_asset_never_reaches_bronze(tmp_path: pathlib.Path, build_tiff) -> None:
+    staging = StagingArea.at(tmp_path / "staging")
+    storage = LocalStorageAdapter.at(tmp_path / "bronze")
+    connector = Sentinel2Connector(config=Sentinel2Settings(), gateway=FakeGateway(build_tiff(4)))
+    runtime = AcquisitionRuntime(staging=staging, validator=_validator(), storage=storage)
+
+    acquired = asyncio.run(runtime.acquire(connector, AcquisitionRequest(bbox=BBOX)))
+    asset = acquired[0]
+
+    assert asset.metadata.state is AssetState.QUARANTINED
+    assert not (storage.root / "bronze" / asset.metadata.idempotency_key).exists()
