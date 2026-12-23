@@ -15,7 +15,19 @@ dependencies = [
 # Optional connector plugins: installed per capability/provider, never part of
 # the core baseline. Kept out of the default install so a provider's stack does
 # not become mandatory for every other provider.
-connectors = ["eodag>=4.12.1"]
+connectors = [
+    "eodag>=4.12.1",
+    "rio-cogeo>=7.0.4",
+    "stac-validator>=4.9.1",
+    "fsspec>=2026.9.0",
+    "adlfs>=2026.8.0",
+    "gcsfs>=2026.12.0",
+]
+
+# Pluggable provider connectors register here. A native adapter and a third-party
+# plugin are discovered the same way; the name is the connector key.
+[project.entry-points."lattinus.connectors"]
+sentinel2_msi = "lattinus_ingestion.connectors.sentinel2.connector:Sentinel2Connector"
 
 [dependency-groups]
 dev = ["pytest"]
