@@ -21,5 +21,19 @@ contract. External provider SDKs are imported here and nowhere else in the layer
 # =============================================================================
 
 from lattinus_ingestion.connectors.base import BaseConnector
+from lattinus_ingestion.connectors.registry import (
+    ENTRY_POINT_GROUP,
+    ConnectorRegistry,
+    available_connectors,
+    get_connector,
+    register_connector,
+)
 
-__all__ = ["BaseConnector"]
+__all__ = [
+    "ENTRY_POINT_GROUP",
+    "BaseConnector",
+    "ConnectorRegistry",
+    "available_connectors",
+    "get_connector",
+    "register_connector",
+]

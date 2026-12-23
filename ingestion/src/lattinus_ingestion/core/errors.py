@@ -51,6 +51,10 @@ class TransferError(ConnectorError):
     """Data transfer (download/stream) failed."""
 
 
+class ConnectorNotFoundError(ConnectorError):
+    """A connector was requested by a name that is not registered."""
+
+
 class ValidationError(IngestionError):
     """Data integrity or quality validation failed."""
 
