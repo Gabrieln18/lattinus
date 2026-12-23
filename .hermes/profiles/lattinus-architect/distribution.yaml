@@ -1,0 +1,14 @@
+# Hermes profile distribution manifest.
+# Read by `hermes profile install` / `hermes profile update`. No secrets here —
+# declare required variables under env_requires; developers fill their own .env.
+name: lattinus-architect
+version: 0.1.0
+description: Lattinus architect agent — reads and reasons about the codebase, proposes PbC structures, never edits source without an approved plan.
+author: Lattinus
+license: proprietary
+hermes_requires: ">=1.0.8"
+
+env_requires:
+  - name: OPENROUTER_API_KEY
+    description: API key for the default OpenRouter model. Set your own; never commit it.
+    required: true

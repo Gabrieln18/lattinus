@@ -1,0 +1,12 @@
+# Lattinus architect profile configuration.
+# Settings only — secrets belong in .env, never here.
+model:
+  default: deepseek/deepseek-v4.1-flash
+  provider: openrouter
+agent:
+  max_turns: 200
+terminal:
+  backend: local
+  timeout: 180
+web:
+  backend: ddgs
