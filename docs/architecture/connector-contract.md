@@ -60,6 +60,15 @@ The canonical identifier is the `Provider` enum member (`SENTINEL2_MSI = "sentin
 already published. The short ingestion-scope name (`sentinel2`) remains only a **documentation
 alias**, never an identity in code, routing or keys.
 
+### D10 — Pluggable connectors via the same seam  *(M07 · policy decision)*
+Native and third-party connectors share one contract and one discovery mechanism. A plugin subclasses
+`connectors/custom/provider.py::CustomProvider` and registers through the `lattinus.connectors`
+entry-point group, resolved by `connectors/registry.py::ConnectorRegistry` — without editing the core.
+The generic `eodag` mechanics live in `connectors/eodag.py::EodagConnector` (the D5 pattern), so a
+plugin supplies only its identity, capabilities and mapping. Provider identity stays the closed
+`Provider` enum (D9); a new platform is an additive, catalog-driven enum change. `eodag` and the
+connector capability plugins stay optional (STK-001 §3.2). Full rationale in `custom-provider.md`.
+
 ## Consequences for M03
 
 - Build against `ConnectorProtocol`; do not redesign the seam.
@@ -72,4 +81,7 @@ alias**, never an identity in code, routing or keys.
 - `ingestion/src/lattinus_ingestion/core/protocols.py` — `ConnectorProtocol`
 - `ingestion/src/lattinus_ingestion/core/models/{discovery,capabilities}.py`
 - `ingestion/src/lattinus_ingestion/connectors/base.py`
+- `ingestion/src/lattinus_ingestion/connectors/eodag.py` — `EodagConnector` (M07)
+- `ingestion/src/lattinus_ingestion/connectors/custom/` — `CustomProvider` (M07)
+- `ingestion/src/lattinus_ingestion/connectors/registry.py` — `ConnectorRegistry` (M07)
 - `ingestion/src/lattinus_ingestion/connectors/sentinel2/`
