@@ -247,3 +247,71 @@ def make_artifact(tmp_path: pathlib.Path) -> Callable[..., StagedArtifact]:
         )
 
     return _make
+
+
+class FakeEodagProduct:
+    """Minimal stand-in for an EODAG product (id + properties)."""
+
+    def __init__(self, pid: str, props: dict[str, Any]) -> None:
+        self.id = pid
+        self.properties = props
+
+
+class FakeEodagGateway:
+    """Offline stand-in for the EODAG provider client used by eodag connectors."""
+
+    def __init__(
+        self,
+        products: list[FakeEodagProduct] | None = None,
+        *,
+        providers: list[str] | None = None,
+        payload: bytes = PAYLOAD,
+    ) -> None:
+        self._products = products if products is not None else []
+        self._providers = providers if providers is not None else ["cop_dataspace"]
+        self._payload = payload
+        self.preferred: str | None = None
+        self.last_search: dict[str, Any] | None = None
+
+    def available_providers(self) -> list[str]:
+        return list(self._providers)
+
+    def set_preferred_provider(self, name: str) -> None:
+        self.preferred = name
+
+    def search(self, **kwargs: Any) -> list[FakeEodagProduct]:
+        self.last_search = kwargs
+        return list(self._products)
+
+    def download(
+        self, product: FakeEodagProduct, output_dir: str | None = None, **kwargs: Any
+    ) -> str:
+        target = pathlib.Path(output_dir or ".")
+        target.mkdir(parents=True, exist_ok=True)
+        written = target / "download.bin"
+        written.write_bytes(self._payload)
+        return str(written)
+
+
+@pytest.fixture
+def make_eodag_gateway() -> Callable[..., FakeEodagGateway]:
+    def _make(**kwargs: Any) -> FakeEodagGateway:
+        return FakeEodagGateway(**kwargs)
+
+    return _make
+
+
+@pytest.fixture
+def make_eodag_product() -> Callable[..., FakeEodagProduct]:
+    def _make(pid: str = "FAKE-SCENE-1", **props: Any) -> FakeEodagProduct:
+        base: dict[str, Any] = {
+            "productType": "FAKE_L2A",
+            "datetime": "2024-06-01T10:30:00Z",
+            "cloudCover": 12.5,
+            "bbox": list(BBOX),
+            "collection": "FAKE",
+        }
+        base.update(props)
+        return FakeEodagProduct(pid, base)
+
+    return _make
