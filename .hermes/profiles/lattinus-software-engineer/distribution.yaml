@@ -1,0 +1,14 @@
+# Hermes profile distribution manifest.
+# Read by `hermes profile install` / `hermes profile update`. No secrets here —
+# declare required variables under env_requires; developers fill their own .env.
+name: lattinus-software-engineer
+version: 0.1.0
+description: "Lattinus software engineer — implements approved designs: writes code and tests, executes behavior-preserving refactors, runs lint and tests, and reads the Lattinus Notion for technical context."
+author: Lattinus
+license: proprietary
+hermes_requires: ">=1.0.8"
+
+env_requires:
+  - name: OPENROUTER_API_KEY
+    description: API key for the default OpenRouter model. Set your own; never commit it.
+    required: true

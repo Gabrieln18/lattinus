@@ -1,0 +1,21 @@
+# Lattinus software-engineer profile configuration.
+# Settings only — secrets belong in .env, never here.
+model:
+  default: deepseek/deepseek-v4.1-flash
+  provider: openrouter
+agent:
+  max_turns: 200
+terminal:
+  backend: local
+  timeout: 180
+web:
+  backend: ddgs
+# Lattinus Notion — technical and development context for the agent.
+# OAuth: the token is per-profile under mcp-tokens/ and is never shipped.
+# After install, each developer authorizes once: `hermes mcp login notion`
+# (run it from a fresh terminal so the interactive flow is not cut short).
+mcp_servers:
+  notion:
+    url: https://mcp.notion.com/mcp
+    auth: oauth
+    timeout: 120
